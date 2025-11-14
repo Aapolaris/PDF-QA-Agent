@@ -6,21 +6,24 @@ from langchain_community.document_loaders.markdown import UnstructuredMarkdownLo
 from langchain_community.document_loaders.word_document import UnstructuredWordDocumentLoader
 from langchain_core.documents import Document
 
-from config import Args
+from config import args
+from logger import logger
 from ingestion.splits_funcs import split_text_1, split_text_2
-
-args = Args()
 
 
 def ingest_file_chunks(file_name):
+    docs = None
     if file_name.endswith('.pdf'):
         docs = ingest_pdf_chunks(file_name)
     elif file_name.endswith('.md'):
         docs = ingest_md_chunks(file_name)
     elif file_name.endswith(('doc', 'docx')):
         docs = ingest_word_documents(file_name)
-    for doc in docs:
-        doc.metadata["type"] = "documents"
+    if docs:
+        for idx, doc in enumerate(docs):
+            doc.metadata['document_id'] = idx
+            doc.metadata["type"] = "documents"
+    logger.info(f"Ingested {len(docs)} chunks.")
     return docs
 
 
@@ -58,5 +61,5 @@ def ingest_word_documents(doc_file):
 
 
 if __name__ == "__main__":
-    splits = ingest_file_chunks(file_name="../data/2024190948.pdf")
-    print(splits[0])
+    splits = ingest_file_chunks(file_name="../data/example.docx")
+    print(splits)

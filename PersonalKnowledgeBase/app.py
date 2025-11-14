@@ -4,18 +4,16 @@ from flask_cors import CORS
 import asyncio
 import nest_asyncio
 import uuid
-import logging
 import threading
 from langchain_core.messages import AIMessage, HumanMessage
 
-from config import Args
+from logger import logger
+from config import args
 from utils.database_operation import (load_data_from_mysql, create_chroma_for_docs, save_conversation_to_mysql,
                                       delete_session_in_mysql, delete_session_in_chroma)
 from ingestion.get_file_chunks import ingest_file_chunks
 from graphs.orchestrator import build_orchestrator
 nest_asyncio.apply()
-
-args = Args()
 
 app = Flask(__name__)
 CORS(app)
@@ -23,40 +21,26 @@ CORS(app)
 os.makedirs(args.UPLOAD_FOLDER, exist_ok=True)
 os.makedirs(args.CHROMA_PERSIST_DIR, exist_ok=True)
 
-# Sessions store
-# session_id -> {
-#   "vector_store": <Chroma instance>,
-#   "app_agent": <agent instance>,
-#   "docs": <list of docs>,
-#   "history": [ {role, content, ...}, ... ],
-#   "metadatas": {filename, uploaded_at}
-# }
-SESSIONS = {}
-
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
-
 
 def load_data():
     """initialize the SESSIONS"""
-    SESSIONS = load_data_from_mysql()
-    for session_id, session in SESSIONS.items():
-        session["app_agent"] = build_agent_for_session(session["vector_store"])
-    return SESSIONS
+    args.SESSIONS = load_data_from_mysql()
+    for session_id, session in args.SESSIONS.items():
+        session["app_agent"] = build_agent_for_session(session_id)
 
 
-def build_agent_for_session(vector_store):
+def build_agent_for_session(session_id):
     """
     Try to build an orchestrator/agent that uses the per-session vector_store.
-    :param vector_store:
+    :param session_id:
     :return:
     """
     try:
-        agent = build_orchestrator(vector_store)
-        logger.info("build orchestrator for session {session_id}")
+        agent = build_orchestrator(session_id)
+        logger.info(f"build orchestrator for the new session")
         return agent
     except Exception as e:
-        logger.exception("Unexpected error while building orchestrator: %s", e)
+        logger.error(f"Unexpected error while building orchestrator: {e}")
         raise
 
 
@@ -97,13 +81,13 @@ def upload_pdf():
 
     # Build the agent for this session (attempt to pass vector_store)
     try:
-        agent = build_agent_for_session(vector_store)
+        agent = build_agent_for_session(session_id)
     except Exception as e:
         logger.exception("Failed to build agent: %s", e)
         return jsonify({"error": "Failed to build agent", "details": str(e)}), 500
 
     # Save session info
-    SESSIONS[session_id] = {
+    args.SESSIONS[session_id] = {
         "vector_store": vector_store,
         "app_agent": agent,
         "docs": docs,
@@ -148,9 +132,10 @@ def ask_question():
     if not data:
         return jsonify({"error": 'Invalid json body'}), 400
     question = data.get('question', '')
-    session_id = data.get('session_id','')
+    logger.warning(f"Processing your query: {question}")
+    session_id = data.get('session_id', '')
 
-    session = SESSIONS[session_id]
+    session = args.SESSIONS[session_id]
     app_agent = session["app_agent"]
     docs = session['docs']
 
@@ -177,8 +162,10 @@ def ask_question():
 
     if result['task'] == 'summarize':
         answer = result['final_summary']
+        logger.warning(f"Summary Agent: {answer}")
     else:
         answer = result['final_answer']
+        logger.warning(f"QA agent: {answer}")
 
     logger.info("Session %s answered: %s", session_id, answer[:120].replace("\n", " "))
 
@@ -191,6 +178,7 @@ def ask_question():
     result = save_conversation_to_mysql(session_id, session)
     if result is not None:
         session['vector_store'] = result
+    args.SESSIONS[session_id] = session
 
     return jsonify({"answer": answer}), 200
 
@@ -200,11 +188,11 @@ def list_sessions():
     """
     Return a list of active sessions (id + metadata)
     """
-    global SESSIONS
-    SESSIONS = load_data()
+    load_data()
+    logger.info("Initialize: load data successfully.")
     word_map = {'ai': 'assistant', 'human': 'user'}
     out = []
-    for sid, s in SESSIONS.items():
+    for sid, s in args.SESSIONS.items():
         out.append({
             "session_id": sid,
             "filename": s.get("metadatas", {}).get("filename"),
@@ -224,15 +212,15 @@ def delete_session():
     session_id = data.get("session_id")
     if not session_id:
         return jsonify({"error": "No session_id provided"}), 400
-    if session_id not in SESSIONS:
+    if session_id not in args.SESSIONS:
         return jsonify({"error": "Unknown session_id"}), 400
 
     delete_session_in_mysql(session_id)
-    logging.info("Deleting specific session from mysql")
+    logger.info("Deleting specific session from mysql")
     delete_session_in_chroma(session_id)
-    logging.info("Deleting specific session from chroma")
-    del SESSIONS[session_id]  # 移除会话入口
-    logger.info("Successfully deleted session: %s", session_id)
+    logger.info("Deleting specific session from chroma")
+    del args.SESSIONS[session_id]  # 移除会话入口
+    logger.info(f"Successfully deleted the session")
 
     return jsonify({"message": "Session deleted"}), 200
 

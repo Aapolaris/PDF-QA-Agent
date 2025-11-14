@@ -15,6 +15,7 @@ class Args:
         self.max_token = 1500
         self.chunk_size = 1500
         self.chunk_overlap = 50
+        self.retrieve_num = 2
         self.pdf_file_path = 'data/example.docx'
         self.use_model_way = 'api'
         self.CHROMA_PERSIST_DIR = "data/CHROMA_PERSIST"
@@ -23,6 +24,17 @@ class Args:
         self.mysql_user = 'root'
         self.mysql_password = os.environ.get('MYSQL_PASSWORD')
         self.mysql_database = 'qa_agent_mvp'
+
+        self.SESSIONS = dict()
+        # Sessions store
+        # session_id -> {
+        #   "vector_store": <Chroma instance>,
+        #   "bm25_retriever": <BM25Retriever instance>,
+        #   "app_agent": <agent instance>,
+        #   "docs": <list of docs>,
+        #   "history": [ {role, content, ...}, ... ],
+        #   "metadatas": {filename, uploaded_at}
+        # }
 
 
 args = Args()
@@ -48,6 +60,6 @@ def get_vector_store():
     vector_store = Chroma(
         collection_name="example_collection",
         embedding_function=embeddings,
-        persist_directory="./data/chroma_langchain_db",
+        # persist_directory="./data/chroma_langchain_db",
     )
     return vector_store

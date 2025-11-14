@@ -69,9 +69,9 @@ async def generate_final_summary(state: SummaryOverallState):
     return {'final_summary': response}
 
 
-def build_summary_graph(VectorStore):
-    global vector_store
-    vector_store = VectorStore
+def build_summary_graph(id):
+    global session_id
+    session_id = id
     graph = StateGraph(SummaryOverallState)
 
     graph.add_node('generate_summary', generate_summary)

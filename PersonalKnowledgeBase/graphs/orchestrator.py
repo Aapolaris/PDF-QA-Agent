@@ -4,6 +4,7 @@ from langgraph.graph import START, END
 from langchain_core.messages import HumanMessage, AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 
+from logger import logger
 from prompts.intent import intent_prompt
 from prompts.qa import qa_prompt
 from config import llm
@@ -25,21 +26,21 @@ async def judge_task(state: OrchestratorState):
     prompt = intent_prompt.invoke({'query': state['query']})
     resp = await llm.ainvoke(prompt.to_messages())
     intent = resp.content.strip().lower()
+    logger.info(f"Intent Recognition: {intent}")
     if 'summarize' in intent or 'summary' in intent:
-        state['task'] = 'summarize'
         return 'summarize'
-    state['task'] = 'qa'
     return 'qa'
 
 
-def build_orchestrator(vector_store):
-    summary_graph = build_summary_graph(vector_store)
-    qa_agent = build_qa_agent(vector_store)
+def build_orchestrator(session_id):
+    summary_graph = build_summary_graph(session_id)
+    qa_agent = build_qa_agent(session_id)
 
     graph = StateGraph(OrchestratorState)
 
     async def run_summary_task(state: OrchestratorState):
         contents = [d.page_content for d in state['contents']]
+        logger.info("Summary Agent: Executing the summary task...")
         result = await summary_graph.ainvoke({
             'contents': contents
         })
@@ -53,6 +54,7 @@ def build_orchestrator(vector_store):
             'input': state['query'],
             'chat_history': state['history']
         })
+        logger.info("QA Agent: Executing the qa task...")
         result = await qa_agent.ainvoke({'messages': prompt.to_messages()})
         return {
             'task': 'qa',

@@ -7,6 +7,7 @@ from langchain_chroma import Chroma
 
 from prompts.extract_key_info import extract_key_info_prompt
 from config import llm, embeddings, Args
+from logger import logger
 
 args = Args()
 DB_CONFIG = {
@@ -35,9 +36,10 @@ def create_chroma_for_docs(docs, session_id):
 
 def load_data_from_chroma(session_id, data_type='documents', persist_dir=args.CHROMA_PERSIST_DIR):
     """
-    load vector_store, docs from chroma and create app_agent for this session.
+    load vector_store, docs from chroma for this session.
     :return:
     """
+    logger.info("Initialize: loading data from Chroma database...")
     vector_store = Chroma(
         embedding_function=embeddings,
         collection_name=session_id,
@@ -62,7 +64,7 @@ def load_data_from_mysql():
     load history, metadata from mysql database
     :return SESSIONS[session_id] = {"history": List[BaseMessage], "metadata": {"filename": "filename"}}
     """
-    print("log: 试图从mysql读取数据")
+    logger.info("Initialize: loading data from mysql database...")
     conn = mysql.connector.connect(**DB_CONFIG)
     cursor = conn.cursor(dictionary=True)
 
@@ -107,13 +109,14 @@ def insert_message(session_id, role, content, filename=None):
 
 def add_long_term_memory(histories, vector_store):
     """extract key information from the last 10 chat messages and store it into chroma"""
-    print("log:试图把聊天历史转化为长期记忆")
+    logger.info(f"Turning the conversation to log-term memory...")
     content = "\n"
     for msg in histories:
         content += f"{msg.type}: {msg.content}\n"
     prompt = extract_key_info_prompt.invoke({"history": content})
     answer = llm.invoke(prompt)
     vector_store.add_texts([answer.content], metadatas=[{"type": "lang-term-memory"}])
+    logger.info(f"long-term memory has been added to chroma: \n{answer.content}")
     return vector_store
 
 
@@ -122,7 +125,7 @@ def save_conversation_to_mysql(session_id, session):
     save conversation to mysql database and turn the last 10 new chat message into long-term memory
     :return None or session['vector_store'], the latter if there are some updates in vector_store
     """
-    print("log: 试图把数据写入mysql")
+    logger.info(f"Saving conversation to mysql database...")
     insert_message(session_id, session["history"][-2].type,
                    session["history"][-2].content, session["metadatas"]["filename"])
     insert_message(session_id, session["history"][-1].type,
