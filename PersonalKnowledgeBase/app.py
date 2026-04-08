@@ -94,7 +94,7 @@ def upload_pdf():
         "history": [],
         "metadatas": {"filename": filename}
     }
-    logger.info("Created session %s for file %s (%d docs)", session_id, filename, len(docs))
+    logger.info(f"Created session for file {filename} ({len(docs)} docs)")
 
     return jsonify({
         "message": "PDF uploaded and processed",
@@ -167,7 +167,8 @@ def ask_question():
         answer = result['final_answer']
         logger.warning(f"QA agent: {answer}")
 
-    logger.info("Session %s answered: %s", session_id, answer[:120].replace("\n", " "))
+    truncated = answer[:120].replace('\n', ' ')
+    logger.info(f"Session {session_id} answered: {truncated}...")
 
     # Save history (keep minimal)
     session["history"] = session.get("history", []) + [
