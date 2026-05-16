@@ -1,2 +1,6 @@
 logs/
 test.py
+.idea/
+.venv/
+__pycache__/
+.vscode/

@@ -3,6 +3,7 @@ from langgraph.graph import StateGraph
 from langgraph.graph import START, END
 from langchain_core.messages import HumanMessage, AIMessage
 from langgraph.checkpoint.memory import MemorySaver
+import json
 
 from logger import logger
 from prompts.intent import intent_prompt
@@ -23,13 +24,16 @@ def format_chat_history(history):
 
 
 async def judge_task(state: OrchestratorState):
-    prompt = intent_prompt.invoke({'query': state['query']})
-    resp = await llm.ainvoke(prompt.to_messages())
-    intent = resp.content.strip().lower()
+    prompt = intent_prompt.invoke({'query': state['query']}).to_messages()[0].content
+    resp = await llm.ainvoke(prompt)
+    try:
+        data = json.loads(resp.content)
+        intent = data["intent"]
+    except Exception:
+        logger.error(f"Failed to parse intent from LLM response: {resp.content}")
+        intent = "qa"  # default to qa if parsing fails
     logger.info(f"Intent Recognition: {intent}")
-    if 'summarize' in intent or 'summary' in intent:
-        return 'summarize'
-    return 'qa'
+    return intent
 
 
 def build_orchestrator(session_id):

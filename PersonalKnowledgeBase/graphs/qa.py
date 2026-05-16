@@ -1,4 +1,4 @@
-from prompts.qa import qa_prompt
+from prompts.qa import rewrite_prompt
 from logger import logger
 from config import llm, get_vector_store, args
 from ingestion.get_file_chunks import ingest_file_chunks
@@ -10,6 +10,7 @@ from langchain_community.retrievers import BM25Retriever
 
 session_id = None
 retrieved_docs = {}
+to_rrf = []
 
 
 def rrf_rerank(lists: list, k=60):
@@ -37,32 +38,51 @@ def _preprocess_data(a_list):
     return sub_list
 
 
-@tool(response_format='content')
-def retrieve_docs(query: str):
-    """ retrieve information in passage related to the query """
-    logger.info(f"QA Agent is using tool: [retrieve_docs]: ")
+async def rewrite_query(query: str):
+    """let llm rewrite the query to improve the retrieve performance"""
+    prompt = rewrite_prompt.invoke({"query": query})
+    result = await llm.ainvoke(prompt.to_messages())
+    result = result.split('\n')
+    logger.info(f"Rewriting query {result}")
+    return result
 
+
+def hybrid_recall(query: str, search_type: str="documents"):
+    """Use hybrid-recall (Dense+Sparse) to retrieve relevant documents """
     # dense recall
     vector_store = args.SESSIONS[session_id]['vector_store']
     dense_recall_docs = vector_store.similarity_search(query, k=args.retrieve_num,
-                                                       filter={"type": "documents"})  # 取前k个最相似的文档(ANN，似乎默认是HNSW)
+                                                       filter={"type": search_type})  # 取前k个最相似的文档(ANN，似乎默认是HNSW)
 
     # sparse recall
     bm25 = args.SESSIONS[session_id]['bm25_retriever']
     sparse_recall_docs = bm25.invoke(query)
 
     # 融合排序
-    to_rrf = []
-    global retrieved_docs
+    global to_rrf
     dense = _preprocess_data(dense_recall_docs)
     to_rrf.append(dense)
     logger.info(f"Tool [retrieve_docs]: 密集召回的文档编号：{dense}")
     sparse = _preprocess_data(sparse_recall_docs)
     to_rrf.append(sparse)
     logger.info(f"Tool [retrieve_docs]: 稀疏召回的文档编号：{sparse}")
+
+
+@tool(response_format='content')
+def retrieve_docs(query: str):
+    """ retrieve information in passage related to the query """
+    logger.info(f"QA Agent is using tool: [retrieve_docs]: ")
+
+    global to_rrf
+    global retrieved_docs
+    to_rrf = []
+    retrieved_docs = {}
+
+    # queries = await rewrite_query(query)
+    hybrid_recall(query, "documents")
+
     rrf_results = rrf_rerank(to_rrf)
     logger.info(f"Tool [retrieve_docs]: 融合排序结果：{rrf_results}")
-
     retrieved_contents = []
     for data in rrf_results[:args.retrieve_num]:
         retrieved_contents.append(retrieved_docs[data['document_id']].page_content)
@@ -78,7 +98,7 @@ def retrieve_long_term_memory(query: str):
     """retrieve the long term memory related to the query """
     logger.info(f"QA Agent is using tool: [retrieve_long_term_memory]: ")
     vector_store = args.SESSIONS[session_id]['vector_store']
-    retrieved = vector_store.similarity_search(query, k=2, filter={"type": "lang-term-memory"})
+    retrieved = vector_store.similarity_search(query, k=2, filter={"type": "long-term-memory"})
     retrieved_contents = "\n\n".join(
         f"the key information about the long term memory:\n\n{content}"
         for content in retrieved

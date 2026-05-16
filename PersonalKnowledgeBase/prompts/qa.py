@@ -14,6 +14,12 @@ qa_prompt = ChatPromptTemplate.from_messages([
     ("human", "questions: {input} \n\nchat history: \n{chat_history}")
 ])
 
+rewrite_prompt = ChatPromptTemplate.from_messages([
+    ("system", "Generate 3 diverse rewrites of the question below to improve document retrieval.\n"
+               "Only output the rewritten questions, one per line."),
+    ("human", "question: {query}")
+])
+
 
 if __name__ == "__main__":
     prompt = qa_prompt.invoke({

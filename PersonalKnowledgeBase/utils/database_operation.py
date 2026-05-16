@@ -109,13 +109,13 @@ def insert_message(session_id, role, content, filename=None):
 
 def add_long_term_memory(histories, vector_store):
     """extract key information from the last 10 chat messages and store it into chroma"""
-    logger.info(f"Turning the conversation to log-term memory...")
+    logger.info(f"Turning the conversation to long-term memory...")
     content = "\n"
     for msg in histories:
         content += f"{msg.type}: {msg.content}\n"
     prompt = extract_key_info_prompt.invoke({"history": content})
     answer = llm.invoke(prompt)
-    vector_store.add_texts([answer.content], metadatas=[{"type": "lang-term-memory"}])
+    vector_store.add_texts([answer.content], metadatas=[{"type": "long-term-memory"}])
     logger.info(f"long-term memory has been added to chroma: \n{answer.content}")
     return vector_store
 
@@ -171,7 +171,7 @@ def test():
         collection_name="demo_collection",
         persist_directory=args.CHROMA_PERSIST_DIR
     )
-    vector_store.add_texts(["这是新加入的数据"], metadatas=[{"type": "memory"}])
+    vector_store.add_texts(["这是新加入的数据"], metadatas=[{"type": "long-term-memory"}])
     print("成功存储")
     vector_store, chat_data = load_data_from_chroma("demo_collection")
     print(chat_data)
@@ -181,6 +181,6 @@ if __name__ == "__main__":
     # test()
     # delete_session_in_chroma("6095ea36-2a38-47b1-bd0a-509ef452ce20")
     vector_store, chat_data = load_data_from_chroma(session_id="785ddfd8-6e4b-4820-9fd9-67f0196d141e",
-                                                    data_type="lang-term-memory",
+                                                    data_type="long-term-memory",
                                                     persist_dir="../data/CHROMA_PERSIST")
     print(chat_data)
